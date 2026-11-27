@@ -1,0 +1,51 @@
+name: Нагадування про відключення
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"   # кожні 5 хвилин (GitHub іноді запускає із затримкою)
+  workflow_dispatch:         # кнопка "Run workflow" для ручної перевірки
+    inputs:
+      summary:
+        description: "Надіслати поточний графік у Telegram"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write            # щоб зберігати state.json
+
+concurrency:
+  group: notify
+  cancel-in-progress: false
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Перевірити графік
+        run: python notify.py
+        env:
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          CHAT_ID: ${{ secrets.CHAT_ID }}
+          GROUP: "3.1"
+          SEND_SUMMARY: ${{ github.event_name == 'workflow_dispatch' && inputs.summary }}
+
+      - name: Зберегти стан
+        run: |
+          if [ -n "$(git status --porcelain state.json)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add state.json
+            git commit -m "оновлено стан [skip ci]"
+            git pull --rebase
+            git push
+          fi
